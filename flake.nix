@@ -112,6 +112,27 @@
         };
       };
 
+      # nixpkgs has no macOS wheel from paddlepaddle 3.4.0 on, and refuses to evaluate the package
+      # there. A model is fixed-output, so the converter of macOS can be older than that of Linux.
+      paddlepaddle =
+        pkgs:
+        let
+          base = pkgs.python312Packages.paddlepaddle.override { cudaSupport = false; };
+        in
+        if pkgs.stdenv.hostPlatform.system != "aarch64-darwin" then
+          base
+        else
+          base.overridePythonAttrs (old: {
+            version = "3.3.0";
+            src = pkgs.fetchurl {
+              url = "https://paddle-whl.cdn.bcebos.com/stable/cpu/paddlepaddle/paddlepaddle-3.3.0-cp312-cp312-macosx_11_0_arm64.whl";
+              hash = "sha256-F6q2uQ2M7yzPiT9L6CzwXpBuIf6GxAo0/qZwGTfXeCs=";
+            };
+            meta = old.meta // {
+              platforms = old.meta.platforms ++ [ "aarch64-darwin" ];
+            };
+          });
+
       mkModel =
         pkgs: name:
         {
@@ -125,7 +146,7 @@
         let
           lib = pkgs.lib;
           paddle2onnx = pkgs.python312Packages.callPackage ./modules/paddle2onnx.nix {
-            paddlepaddle = pkgs.python312Packages.paddlepaddle.override { cudaSupport = false; };
+            paddlepaddle = paddlepaddle pkgs;
           };
           hasCuda = pkgs.config.cudaSupport or false;
         in

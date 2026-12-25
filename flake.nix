@@ -112,29 +112,13 @@
         };
       };
 
-      # nixpkgs has no macOS wheel from paddlepaddle 3.4.0 on, and refuses to evaluate the package
-      # there. A model is fixed-output, so the converter of macOS can be older than that of Linux.
-      paddlepaddle =
-        pkgs:
-        let
-          base = pkgs.python312Packages.paddlepaddle.override { cudaSupport = false; };
-        in
-        if pkgs.stdenv.hostPlatform.system != "aarch64-darwin" then
-          base
-        else
-          base.overridePythonAttrs (old: {
-            version = "3.3.0";
-            src = pkgs.fetchurl {
-              url = "https://paddle-whl.cdn.bcebos.com/stable/cpu/paddlepaddle/paddlepaddle-3.3.0-cp312-cp312-macosx_11_0_arm64.whl";
-              hash = "sha256-F6q2uQ2M7yzPiT9L6CzwXpBuIf6GxAo0/qZwGTfXeCs=";
-            };
-            meta = old.meta // {
-              platforms = old.meta.platforms ++ [ "aarch64-darwin" ];
-            };
-          });
+      # The converter takes the nixpkgs of this flake, never that of the caller. paddle2onnx has no
+      # wheel above Python 3.12, and a newer paddlepaddle has no macOS wheel and can change the
+      # bytes that `outputHash` pins.
+      pkgsFor = system: import nixpkgs { inherit system; };
 
       mkModel =
-        pkgs: name:
+        system: name:
         {
           src,
           outputHash,
@@ -144,11 +128,11 @@
           patches ? [ ],
         }:
         let
+          pkgs = pkgsFor system;
           lib = pkgs.lib;
           paddle2onnx = pkgs.python312Packages.callPackage ./modules/paddle2onnx.nix {
-            paddlepaddle = paddlepaddle pkgs;
+            paddlepaddle = pkgs.python312Packages.paddlepaddle.override { cudaSupport = false; };
           };
-          hasCuda = pkgs.config.cudaSupport or false;
         in
         pkgs.stdenvNoCC.mkDerivation {
           pname = name;
@@ -166,11 +150,6 @@
           ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
             pkgs.procps
           ];
-
-          env = lib.optionalAttrs hasCuda {
-            LD_LIBRARY_PATH = "${pkgs.cudaPackages.cudatoolkit}/lib";
-            CUDA_PATH = "${pkgs.cudaPackages.cudatoolkit}";
-          };
 
           buildPhase = ''
             paddle2onnx \
@@ -203,16 +182,16 @@
         };
 
       mkPublicModels =
-        pkgs:
+        system:
         builtins.mapAttrs (
           name: attrs:
-          mkModel pkgs name (
+          mkModel system name (
             (builtins.removeAttrs attrs [
               "url"
               "hash"
             ])
             // {
-              src = pkgs.fetchurl { inherit (attrs) url hash; };
+              src = (pkgsFor system).fetchurl { inherit (attrs) url hash; };
             }
           )
         ) models;
@@ -224,14 +203,7 @@
       };
 
     }
-    // flake-utils.lib.eachDefaultSystem (
-      system:
-      let
-        pkgs = import nixpkgs { inherit system; };
-        modelDerivations = mkPublicModels pkgs;
-      in
-      {
-        packages = modelDerivations;
-      }
-    );
+    // flake-utils.lib.eachDefaultSystem (system: {
+      packages = mkPublicModels system;
+    });
 }

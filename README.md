@@ -68,7 +68,7 @@ Each built model derivation contains:
 
 ## Using in another flake
 
-Add this flake as an input and call `lib.mkPublicModels` with your `pkgs` instance to get model derivations built for the current system:
+Add this flake as an input and call `lib.mkPublicModels` with your `system`. The converter uses the nixpkgs of this flake, not yours. Do not set `inputs.nixpkgs.follows` on it.
 
 ```nix
 {
@@ -82,7 +82,7 @@ Add this flake as an input and call `lib.mkPublicModels` with your `pkgs` instan
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
-        models = paddle-onnx.lib.mkPublicModels pkgs;
+        models = paddle-onnx.lib.mkPublicModels system;
       in
       {
         packages.default = pkgs.stdenv.mkDerivation {
